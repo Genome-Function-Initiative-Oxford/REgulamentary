@@ -68,6 +68,43 @@ conda env export > re_environment_versions.yml
 
 ***
 
+## Running REgulamentary
+
+### 1. Configure
+Copy the template and fill in your paths:
+```
+cp config/analysis.yaml config/my_analysis.yaml
+```
+For each of `ATAC`, `H3K4me1`, `H3K4me3`, `H3K27ac` and `CTCF` the config takes a `bam`, a `bigwig` and `peaks`:
+- `bam` and `bigwig` are required for the four histone/CTCF marks.
+- `peaks` can be a LanceOtron output (filtered on `overall_peak_score >= lanceotron_threshold`), a MACS3 narrowPeak/broadPeak or a plain BED.
+- Set `peaks: "none"` to let REgulamentary call the peaks itself with `peak_calling.caller`: **MACS3** (default, called from the `bam`) or **LanceOtron** (called from the `bigwig`). For example, providing only the ATAC `bam` is enough to start from ATAC-seq reads.
+
+Other options: `genome` (`hg38` or `mm39`; selects blacklist, TSS annotation and MACS3 genome size), `peak_calling.macs3_params`, an optional `extra` track (e.g. Pol II or a TF) used to annotate activity, the `compute_matrix` flanks and the `metaplot` title/colour cap. `config/endothelial-cell-of-umbilical-vein.yaml` is a filled-in example.
+
+### 2. Run
+From the repository folder:
+```
+conda activate re
+snakemake --configfile=config/my_analysis.yaml --cores 8
+```
+Add `-n` for a dry run. `submit.sh` is an example SLURM submission script.
+
+### 3. Outputs
+Everything is written to `<analysis_name>/`. Peaks (`00_peaks/`) and read counts (`00_read_count/`) are shared. The analysis is then run on three candidate region sets: `ATAC/` (ATAC peaks), `CTCF/` (CTCF peaks) and `merge/` (their union). Each set has:
+
+| folder | content |
+|---|---|
+| `01_union_peaks` … `04_sort_regions` | candidate regions, blacklist-filtered and sorted by H3K4me1 − H3K4me3 |
+| `05_compute_matrix` | deepTools matrices around each region |
+| `06_active_elements` | regions overlapping the extra track peaks (only with an `extra` track) |
+| `08_REgulamentary/mlv_REgulamentary.csv` | **main result**: one row per region with `RE` (Enhancer, Promoter, CTCF, Enhancer/CTCF, Promoter/CTCF, Not assigned), `TSS_RE` (TSS/CTCF-overlap-based annotation), `Activity_H3K27ac`, optional `Activity_intersect`, and per-mark AUCs and ranks |
+| `09_metaplot` | `metaplot_re.pdf` (profiles and heatmaps per class) and the underlying `matrix.csv` |
+
+The previous version of the pipeline (and its configuration format) is available on the `v1` branch.
+
+***
+
 ### Pipeline updates :construction:
 If any changes are made to REgulamentary workflow, it is possible to update the repository by entering the main folder and pulling the update using:
    ```

@@ -1,47 +1,32 @@
-rule compute_matrices:
+MATRIX_BIGWIGS = [config["samples"][m]["bigwig"] for m in MARKS] + ([EXTRA["bigwig"]] if HAS_EXTRA else [])
+MATRIX_LABELS = MARKS + ([EXTRA_NAME] if HAS_EXTRA else [])
+
+
+rule compute_matrix:
     input:
-        bed=config["analysis_name"]+os.sep+"{folder}/04_sort_regions/sort_union.bed",
-        bw1=config["compute_matrix_bigwigs"]["bigwig_H3K4me1"],
-        bw2=config["compute_matrix_bigwigs"]["bigwig_H3K4me3"],
-        bw3=config["compute_matrix_bigwigs"]["bigwig_H3K27ac"],
-        bw4=config["compute_matrix_bigwigs"]["bigwig_CTCF"],
+        bed=f"{OUT}/{{folder}}/04_sort_regions/sort_union.bed",
+        bigwigs=MATRIX_BIGWIGS,
     output:
-        mtx1=config["analysis_name"]+os.sep+"{folder}/05_compute_matrix/matrix.mtx",
-        mtx2=config["analysis_name"]+os.sep+"{folder}/05_compute_matrix/readable_matrix.mtx",
-        mtx3=config["analysis_name"]+os.sep+"{folder}/05_compute_matrix/sorted_regions.mtx",
+        matrix=f"{OUT}/{{folder}}/05_compute_matrix/matrix.mtx",
+        readable=f"{OUT}/{{folder}}/05_compute_matrix/readable_matrix.mtx",
+        regions=f"{OUT}/{{folder}}/05_compute_matrix/sorted_regions.mtx",
     params:
-        bw=config["compute_matrix_bigwigs_extra"]["bigwig_extra"],
-        referencePoint=config["compute_matrix_extra"]["referencePoint"],
-        b=config["compute_matrix_extra"]["b"],
-        a=config["compute_matrix_extra"]["a"],
-        sortRegions=config["compute_matrix_extra"]["sortRegions"],
-        # maxThreshold=config["compute_matrix_extra"]["maxThreshold"],
+        labels=" ".join(MATRIX_LABELS),
+        referencePoint=config["compute_matrix"]["referencePoint"],
+        b=config["compute_matrix"]["b"],
+        a=config["compute_matrix"]["a"],
+    threads: 8
     shell:
-        """ 
-            if [ {params.bw} == "none" ]
-            then
-                computeMatrix reference-point --regionsFileName {input.bed} \
-                    --scoreFileName {input.bw1} {input.bw2} {input.bw3} {input.bw4} \
-                    --outFileName {output.mtx1} \
-                    --outFileNameMatrix {output.mtx2} \
-                    --outFileSortedRegions {output.mtx3} \
-                    --referencePoint {params.referencePoint} \
-                    -b {params.b} \
-                    -a {params.a} \
-                    --sortRegions {params.sortRegions} \
-                    --numberOfProcessors max \
-                    --missingDataAsZero
-            else
-                computeMatrix reference-point --regionsFileName {input.bed} \
-                    --scoreFileName {input.bw1} {input.bw2} {input.bw3} {input.bw4} {params.bw} \
-                    --outFileName {output.mtx1} \
-                    --outFileNameMatrix {output.mtx2} \
-                    --outFileSortedRegions {output.mtx3} \
-                    --referencePoint {params.referencePoint} \
-                    -b {params.b} \
-                    -a {params.a} \
-                    --sortRegions {params.sortRegions} \
-                    --numberOfProcessors max \
-                    --missingDataAsZero
-            fi
+        """
+        computeMatrix reference-point --regionsFileName {input.bed} \
+            --scoreFileName {input.bigwigs} \
+            --samplesLabel {params.labels} \
+            --outFileName {output.matrix} \
+            --outFileNameMatrix {output.readable} \
+            --outFileSortedRegions {output.regions} \
+            --referencePoint {params.referencePoint} \
+            -b {params.b} -a {params.a} \
+            --sortRegions keep \
+            --numberOfProcessors {threads} \
+            --missingDataAsZero
         """

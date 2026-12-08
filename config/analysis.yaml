@@ -1,93 +1,60 @@
-###################################################################################################################
-############################################### User defined params ###############################################
-###################################################################################################################
+### REgulamentary configuration template: copy this file, fill in the paths and run
+###   snakemake --configfile=config/<your_config>.yaml --cores <N>
 
-### analysis_name: your analysis must have a unique name. This name will be both the name of your configuration file, and the name of the folder with all analysis
+### Output folder for this analysis (must be unique)
 analysis_name: "analysis"
 
+### Reference genome: hg38 or mm39 (selects blacklist, TSS annotation and MACS3 genome size)
+genome: "hg38"
 
-###################################################################################################################
-###################################################################################################################
-### Intersecting peaks params
-union_peaks: 
-    bed_ATAC: "<path to ATAC.bed>"
-    bed_H3K4me1: "<path to H3K4me1.bed>"
-    bed_H3K4me3: "<path to H3K4me3.bed>"
-    bed_H3K27ac: "<path to H3K27ac.bed>"
-    bed_CTCF: "<path to CTCF.bed>"
-    peak_caller: "lanceotron"
-    threshold: 0.5
+### Input data.
+### - bam and bigwig are required for the four marks; ATAC only needs what is used to get its peaks.
+### - peaks: a peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or plain BED).
+###   Set to "none" to call peaks in this pipeline with `peak_calling.caller`
+###   (MACS3 calls from the bam, LanceOtron from the bigwig).
+samples:
+  ATAC:
+    bam: "<path to ATAC.bam>"
+    bigwig: "none"
+    peaks: "none"
+  H3K4me1:
+    bam: "<path to H3K4me1.bam>"
+    bigwig: "<path to H3K4me1.bw>"
+    peaks: "none"
+  H3K4me3:
+    bam: "<path to H3K4me3.bam>"
+    bigwig: "<path to H3K4me3.bw>"
+    peaks: "none"
+  H3K27ac:
+    bam: "<path to H3K27ac.bam>"
+    bigwig: "<path to H3K27ac.bw>"
+    peaks: "none"
+  CTCF:
+    bam: "<path to CTCF.bam>"
+    bigwig: "<path to CTCF.bw>"
+    peaks: "none"
 
+### Peak calling (used only for tracks whose `peaks` is "none")
+peak_calling:
+  caller: "macs3"                          # macs3 or lanceotron
+  macs3_params: "--format AUTO -q 0.05"    # extra `macs3 callpeak` options (--gsize is set from `genome`)
+  lanceotron_threshold: 0.5                # min overall_peak_score kept from any LanceOtron peak file
 
-###################################################################################################################
-###################################################################################################################
-### Remove blacklist params
-remove_blacklist: 
-    genome: "hg38"
-    
- 
-###################################################################################################################
-###################################################################################################################
-### Multi coverages params
-multicoverages: 
-    bam_H3K4me1: "<path to H3K4me1.bam>"
-    bam_H3K4me3: "<path to H3K4me3.bam>"
-    bam_H3K27ac: "<path to H3K27ac.bam>"
-    bam_CTCF: "<path to CTCF.bam>"
+### Optional extra track (e.g. a TF or Pol II) used to annotate activity (Activity_intersect).
+### Set bigwig to "none" to disable. Peaks are called as above if `peaks` is "none".
+extra:
+  name: "EXTRA"
+  bigwig: "none"
+  bam: "none"
+  peaks: "none"
 
+### deepTools computeMatrix around each region (bp)
+compute_matrix:
+  referencePoint: "center"
+  b: 2000
+  a: 2000
 
-###################################################################################################################
-###################################################################################################################
-### Compute matrix params
-compute_matrix_bigwigs: 
-    bigwig_H3K4me1: "<path to H3K4me1.bw>"
-    bigwig_H3K4me3: "<path to H3K4me3.bw>"
-    bigwig_H3K27ac: "<path to H3K27ac.bw>"
-    bigwig_CTCF: "<path to CTCF.bw>"
-compute_matrix_extra:
-    referencePoint: "center"
-    b: 2000
-    a: 2000
-    sortRegions: "keep"
-    
-
-###################################################################################################################
-###################################################################################################################
-# plot parameters
+### Metaplot
 metaplot:
-    title: "<title of the metaplot>"
-    upper_threshold: "<auto or integer value>"
-
-
-# ###################################################################################################################
-# ###################################################################################################################
-# ### Plot compute matrix params
-# plot_compute_matrix_extra:
-#     samplesLabel: "H3K4me1 H3K4me3 H3K27Ac CTCF"
-#     refPointLabel: "peak.center"
-#     plotTitle: "'Chromatin marks at open chromatin sites (+/- 2kb)'"
-#     sortRegions: "keep"
-
-
-# ###################################################################################################################
-# ###################################################################################################################
-# ### Cluster regulatory elements params
-# cluster_regulatory_elements:
-#     range_definition: 60
-#     maxThreshold: "auto"
-#     plotTitle: "'Chromatin marks at open chromatin sites (+/- 2kb)'"
-
-
-###################################################################################################################
-###################################################################################################################
-### Cluster regulatory elements params
-compute_matrix_bigwigs_extra:
-    bed_extra: "<path to extra.bed>" #specify 'none' if no peak
-    bigwig_extra: "<path to extra.bw>" #specify 'none' if no bigwig
-    tag_extra_data_input: "EXTRA"
-    threshold: 0.5
-
-###################################################################################################################
-###################################################################################################################
-### REgulamentary threshold
-thresholdPeaks: 0.5
+  title: "REgulamentary"
+  upper_threshold: "auto"                  # "auto" or a number capping the colour scale
