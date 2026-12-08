@@ -27,12 +27,16 @@ sort_union.columns = columns=['chr', 'start', 'end']
 matrix = pd.read_csv(sys.argv[5], sep='\t', comment='#')
 matrix.columns = matrix.columns[1:].tolist() + ['remove']
 
-H3K4me1_c = ["H3K4me1.%i"%i for i in range(1,401)]
-H3K4me3_c = ["H3K4me3.%i"%i for i in range(1,401)]
-H3K27ac_c = ["H3K27ac.%i"%i for i in range(1,401)]
-CTCF_c    = ["CTCF.%i"%i    for i in range(1,401)]
+# number of bins per track, derived from the matrix (depends on computeMatrix -b/-a and bin size)
+n_tracks = 5 if extra_track != "none" else 4
+n_bins = (len(matrix.columns) - 1) // n_tracks
+
+H3K4me1_c = ["H3K4me1.%i"%i for i in range(1,n_bins+1)]
+H3K4me3_c = ["H3K4me3.%i"%i for i in range(1,n_bins+1)]
+H3K27ac_c = ["H3K27ac.%i"%i for i in range(1,n_bins+1)]
+CTCF_c    = ["CTCF.%i"%i    for i in range(1,n_bins+1)]
 if extra_track != "none":
-    PARAMS_c = ["%s.%i"%(sys.argv[9], i) for i in range(1,401)]
+    PARAMS_c = ["%s.%i"%(sys.argv[9], i) for i in range(1,n_bins+1)]
 
 if extra_track != "none":
     new_columns = H3K4me1_c + H3K4me3_c + H3K27ac_c + CTCF_c + PARAMS_c

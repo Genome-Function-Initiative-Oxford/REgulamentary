@@ -222,7 +222,6 @@ ctcf_peaks['chromosome'] = ctcf_peaks['chromosome'].str.replace('chr', '')
 ctcf_peaks = pybedtools.BedTool.from_dataframe(ctcf_peaks).sort()
 
 tss_sites = params14
-tss_sites = 'TSS/TSS_hg38_strict.bed'
 tss_sites = pd.read_csv(tss_sites, sep='\t', header=None)[[0,1,2]]
 tss_sites.columns = ["chromosome","start","end"]
 tss_sites['chromosome'] = tss_sites['chromosome'].str.replace('chr', '')
