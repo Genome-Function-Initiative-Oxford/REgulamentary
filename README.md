@@ -39,7 +39,7 @@ Activate the conda 'base' environment (if not active):
 conda activate base
 ```
 
-There are two ways to create the conda env upstream environment:
+There are two ways to create the __re__ conda environment:
 1) Using mamba (if [Mambaforge](https://mamba.readthedocs.io/en/latest/installation.html) was installed), and follow the on screen instructions:
 ```
 mamba env create --file=envs/re.yml
@@ -50,11 +50,11 @@ conda env create --file=envs/re.yml
 ```
 
 #### 4. Activate the environment
-Now, the upstream environment is created it needs to be activated: 
+Once the environment is created, activate it:
 ```
 conda activate re
 ```
-You can then use all of our upstream pipelines using this environment, enjoy!
+You can now run REgulamentary (see below), enjoy!
 
 ### Environment installation note
 REgulamentary has been successfully tested for the following operating systems: Ubuntu, CentOS, macOS (Intel CPU), and Windows. Unfortunately, it is not possible to install on macOS with M CPUs at the moment. 
