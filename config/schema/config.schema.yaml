@@ -1,15 +1,30 @@
 $schema: "http://json-schema.org/draft-04/schema#"
 
+# Validates the user config when the workflow starts (validate() in the Snakefile).
+# Keep it in sync with config/analysis.yaml: every option documented there is described here.
+# Checks that need more than a schema (missing inputs for peak calling, non-preset genomes,
+# reserved names) are done in rules/common.smk.
+
 description: REgulamentary configuration
 
 definitions:
   track:
     type: object
+    description: Input files for one data track. "none" leaves a file unset.
     properties:
-      bam: {type: string}
-      bigwig: {type: string}
-      peaks: {type: string}
+      bam:
+        type: string
+        description: Aligned reads (indexed BAM). Needed for the marks, and to call peaks with MACS3.
+      bigwig:
+        type: string
+        description: Coverage track. Needed for the marks, and to call peaks with LanceOtron.
+      peaks:
+        type: string
+        description: >-
+          Peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or BED). "none" to call peaks
+          in the pipeline with peak_calling.caller.
   mark:
+    description: A histone mark or CTCF track; bam and bigwig are required.
     allOf:
       - $ref: "#/definitions/track"
       - required: [bam, bigwig]
@@ -19,19 +34,38 @@ type: object
 properties:
   analysis_name:
     type: string
+    description: Output folder for this analysis (relative to the repository or absolute).
   genome:
+    description: >-
+      Reference genome: a preset name (hg38, hg19, mm39, mm10, mm9, dm6, dm3, ce11, ce10) or a
+      mapping that overrides/replaces the preset files.
     oneOf:
       - type: string
       - type: object
         properties:
-          name: {type: string}
-          blacklist: {type: string}
-          tss: {type: string}
-          gsize: {type: [string, number]}
-          chrom_prefix: {type: string}
+          name:
+            type: string
+            description: Preset name, or any name for a non-preset genome.
+          blacklist:
+            type: string
+            description: '"default" (preset file), "none" (no blacklist filtering) or a BED path.'
+          tss:
+            type: string
+            description: '"default" (preset file) or a BED path with TSS positions. Required for non-preset genomes.'
+          gsize:
+            type: [string, number]
+            description: >-
+              MACS3 effective genome size: "default", a MACS3 shortcut (hs, mm, dm, ce) or a number.
+              Required for non-preset genomes only when MACS3 calls peaks.
+          chrom_prefix:
+            type: string
+            description: Keep only contigs starting with this prefix ("" keeps all). Default "chr".
         required: [name]
   region_sets:
     type: array
+    description: >-
+      Built-in candidate region sets to annotate: ATAC peaks, CTCF peaks and/or their union (merge).
+      Can be empty if custom_regions are given.
     items:
       type: string
       enum: ["ATAC", "CTCF", "merge"]
@@ -39,9 +73,13 @@ properties:
     default: ["ATAC", "CTCF", "merge"]
   custom_regions:
     type: [object, "null"]
+    description: >-
+      Regions of interest to annotate, as {name: BED path}. Each name becomes an output folder
+      (letters, digits, _ . - only; ATAC, CTCF, merge, logs and names starting with 00_ are reserved).
     additionalProperties: {type: string}
   samples:
     type: object
+    description: Input data per track. ATAC is only needed when region_sets includes ATAC or merge.
     properties:
       ATAC: {$ref: "#/definitions/track"}
       H3K4me1: {$ref: "#/definitions/mark"}
@@ -51,38 +89,60 @@ properties:
     required: [H3K4me1, H3K4me3, H3K27ac, CTCF]
   peak_calling:
     type: object
+    description: How to call peaks for tracks whose peaks are "none", and how to filter LanceOtron peaks.
     properties:
       caller:
         type: string
         enum: ["macs3", "lanceotron"]
+        description: macs3 calls from the BAM, lanceotron from the bigwig.
       macs3_params:
         type: string
         default: "--format AUTO -q 0.05"
+        description: Extra `macs3 callpeak` options (--gsize is added from genome).
       lanceotron_threshold:
         type: number
         default: 0.5
-    required: [caller]
+        description: Minimum overall_peak_score kept from any LanceOtron peak file (given or called).
   extra:
     type: object
+    description: >-
+      Optional extra track (e.g. Pol II, a TF) adding the Activity_intersect column and a matrix
+      column block. Enabled when bigwig is set; its peaks are called like the other tracks if "none".
     properties:
-      name: {type: string, pattern: "^[A-Za-z0-9_-]+$"}
-      bigwig: {type: string}
-      bam: {type: string}
-      peaks: {type: string}
+      name:
+        type: string
+        pattern: "^[A-Za-z0-9_-]+$"
+        description: Label of the track; must differ from ATAC and the mark names.
+      bigwig: {type: string, description: Coverage track of the extra data ("none" disables it).}
+      bam: {type: string, description: BAM, needed only to call its peaks with MACS3.}
+      peaks: {type: string, description: Peak file, or "none" to call peaks.}
   compute_matrix:
     type: object
+    description: deepTools computeMatrix reference-point settings for the metaplots.
     properties:
       referencePoint:
         type: string
         enum: ["TSS", "TES", "center"]
-      b: {type: integer, minimum: 1}
-      a: {type: integer, minimum: 1}
+        description: Point of each region the flanks are measured from.
+      b:
+        type: integer
+        minimum: 1
+        description: Upstream flank in bp.
+      a:
+        type: integer
+        minimum: 1
+        description: Downstream flank in bp.
     required: [referencePoint, b, a]
   metaplot:
     type: object
+    description: Appearance of metaplot_re.pdf.
     properties:
-      title: {type: string}
-      upper_threshold: {type: [string, number]}
+      title:
+        type: string
+        description: Plot title (spaces allowed).
+      upper_threshold:
+        type: [string, number]
+        description: '"auto" or a number capping the colour scale and profiles.'
     required: [title, upper_threshold]
 
 required: [analysis_name, genome, samples, peak_calling, compute_matrix, metaplot]

@@ -1,8 +1,17 @@
 """Classify candidate regions as Enhancer / Promoter / CTCF (and mixed classes).
 
-For every region and mark, the bigwig signal over each overlapping mark peak is integrated
-(trapezoidal AUC, signal scaled by mapped reads / 1e6) and averaged; the four marks are then
-ranked per region and the ranks drive the rule-based assignment.
+How it works, for each candidate region:
+  1. Signal per mark (H3K4me1, H3K4me3, H3K27ac, CTCF): take the parts of the region covered by
+     that mark's peaks, integrate the mark's bigwig over each part (trapezoidal AUC, after dividing
+     the signal by the mark's mapped reads / 1e6) and average over the parts. A mark with no peak
+     in the region scores 0. Signal outside the mark's peaks is ignored.
+  2. Regions where H3K4me1, H3K4me3 and CTCF all score 0 are dropped (no evidence to classify).
+  3. The four scores are ranked within the region (1 = strongest; ties broken in MARKS order).
+  4. Rules on ranks and zero/non-zero scores assign the class (see assign_re).
+  5. Extra columns: Activity_H3K27ac (H3K27ac ranked first), TSS_RE (position-only annotation)
+     and, with an extra track, Activity_intersect.
+
+Output: one row per classified region with the class columns, the ranks and the scores (*_auc).
 """
 import argparse
 import math
@@ -17,6 +26,9 @@ import pyBigWig
 
 MARKS = ["H3K4me1", "H3K4me3", "H3K27ac", "CTCF"]
 
+
+# ---------------------------------------------------------------------------------------------
+# input helpers
 
 def mark_paths(values, name):
     """Parse ['H3K4me1=path', ...] into {mark: path}."""
@@ -39,8 +51,15 @@ def tagged_bed(regions):
     return pybedtools.BedTool.from_dataframe(tagged)
 
 
+# ---------------------------------------------------------------------------------------------
+# step 1: signal (AUC) per region and mark
+
 def overlap_pieces(regions, peaks_path):
-    """Intersections between regions and peaks (bedtools intersect default), tagged with the region index."""
+    """Parts of each region covered by a peak, tagged with the region index.
+
+    bedtools intersect (default mode) reports one piece per region/peak overlap, clipped to the
+    overlap; a region overlapping three peaks gives three pieces, a region with no peak gives none.
+    """
     pieces = tagged_bed(regions).intersect(pybedtools.BedTool(peaks_path))
     if os.path.getsize(pieces.fn) == 0:
         return pd.DataFrame(columns=["chromosome", "start", "end", "idx"])
@@ -49,7 +68,11 @@ def overlap_pieces(regions, peaks_path):
 
 
 def _auc_chunk(args):
-    """AUC of each piece on one chromosome for one mark."""
+    """AUC of each piece on one chromosome for one mark (runs in a worker process).
+
+    Missing bigwig values count as 0; pieces of 1 bp or less, or on a chromosome absent from the
+    bigwig, score 0. np.trapz with unit spacing equals the area under the per-base signal.
+    """
     bigwig, scale, chrom, starts, ends = args
     bw = pyBigWig.open(bigwig)
     has_chrom = chrom in bw.chroms()
@@ -64,7 +87,10 @@ def _auc_chunk(args):
 
 
 def mark_auc(regions, peaks_path, bigwig, scale, pool):
-    """Mean AUC over the overlapping peaks of a mark, per region (0 when no overlap)."""
+    """Mean AUC over the overlapping peaks of a mark, per region (0 when no overlap).
+
+    Work is split by chromosome across the process pool; each worker opens the bigwig itself.
+    """
     pieces = overlap_pieces(regions, peaks_path)
     if pieces.empty:
         return pd.Series(0.0, index=regions.index)
@@ -76,7 +102,32 @@ def mark_auc(regions, peaks_path, bigwig, scale, pool):
     return pieces.groupby("idx")["auc"].mean().reindex(regions.index, fill_value=0.0)
 
 
+# ---------------------------------------------------------------------------------------------
+# step 4: classification rules
+
 def assign_re(df):
+    """Assign the RE class from the per-region ranks (r) and scores (a) of the four marks.
+
+    Rules are applied in order and a later rule overwrites an earlier one, so phase 2 (mixed
+    classes) takes precedence over phase 1. Regions matching no rule stay "Not assigned".
+
+    Phase 1
+      Enhancer  H3K4me1 and H3K4me3 are the top two, with H3K4me1 first
+                or H3K4me1 and H3K27ac are the top two (either order)
+                or H3K4me1 is the only mark with signal
+      Promoter  H3K4me3 and H3K4me1 are the top two, with H3K4me3 first
+                or H3K4me3 and H3K27ac are the top two (either order)
+                or H3K4me3 is the only mark with signal
+      CTCF      H3K27ac and CTCF are the top two and neither H3K4me1 nor H3K4me3 has signal
+                or CTCF is the only mark with signal
+    Phase 2
+      Enhancer/CTCF  H3K4me1 and CTCF are the top two, both with signal
+                     or H3K4me1, H3K27ac and CTCF have signal but H3K4me3 has none
+      Promoter/CTCF  H3K4me3 and CTCF are the top two, both with signal
+                     or H3K4me3, H3K27ac and CTCF have signal but H3K4me1 has none
+
+    Activity_H3K27ac is "Active" when H3K27ac is the strongest mark in the region.
+    """
     r = {m: df[f"{m}_rank"] for m in MARKS}
     a = {m: df[f"{m}_auc"] for m in MARKS}
     df["RE"] = "Not assigned"
@@ -109,6 +160,9 @@ def assign_re(df):
     return df
 
 
+# ---------------------------------------------------------------------------------------------
+# step 5: annotations
+
 def overlaps(regions, path):
     """Boolean array per region: does it overlap any interval in `path`?"""
     hits = tagged_bed(regions).intersect(pybedtools.BedTool(path), u=True)
@@ -119,6 +173,7 @@ def overlaps(regions, path):
 
 
 def region_ids(df):
+    """chrom:start-end identifiers, used to match regions between files."""
     return df["chromosome"].astype(str) + ":" + df["start"].astype(str) + "-" + df["end"].astype(str)
 
 
@@ -138,34 +193,41 @@ def main():
     peaks = mark_paths(args.peaks, "peaks")
     bigwigs = mark_paths(args.bigwigs, "bigwigs")
     counts = mark_paths(args.counts, "counts")
+    # signal is divided by (mapped reads / 1e6) so marks with different depths are comparable
     scales = {m: int(open(p).read().strip()) / 1_000_000 for m, p in counts.items()}
 
+    # pybedtools writes intermediate files here; removed at the end
     os.makedirs(args.tmpdir, exist_ok=True)
     pybedtools.set_tempdir(args.tmpdir)
 
     regions = read_bed3(args.regions)
 
+    # step 1: score every region for every mark
     with mp.Pool(max(1, args.threads)) as pool:
         for m in MARKS:
             regions[f"{m}_auc"] = mark_auc(regions, peaks[m], bigwigs[m], scales[m], pool)
             print(f"{m}: AUC computed for {len(regions)} regions", flush=True)
 
-    # regions without H3K4me1, H3K4me3 and CTCF signal cannot be classified
+    # step 2: regions without H3K4me1, H3K4me3 and CTCF signal cannot be classified
     no_signal = (regions["H3K4me1_auc"] == 0) & (regions["H3K4me3_auc"] == 0) & (regions["CTCF_auc"] == 0)
     print(f"skipping {no_signal.sum()} regions without H3K4me1/H3K4me3/CTCF signal", flush=True)
     df = regions[~no_signal].reset_index(drop=True)
 
+    # step 3: rank marks within each region (1 = highest score); ties keep MARKS order
     ranks = df[[f"{m}_auc" for m in MARKS]].rank(axis=1, ascending=False, method="first")
     ranks.columns = [f"{m}_rank" for m in MARKS]
     df = pd.concat([df, ranks], axis=1)
 
+    # step 4: classification
     df = assign_re(df)
 
-    # position-only annotation: TSS overlap -> Promoter, else CTCF peak -> CTCF, else Enhancer
+    # step 5: position-only annotation, independent of the signal-based RE:
+    # TSS overlap -> Promoter, else CTCF peak overlap -> CTCF, else Enhancer
     df["TSS_RE"] = np.select([overlaps(df, args.tss), overlaps(df, peaks["CTCF"])],
                              ["Promoter", "CTCF"], default="Enhancer")
 
     columns = ["chromosome", "start", "end", "RE", "TSS_RE", "Activity_H3K27ac"]
+    # with an extra track: regions overlapping its peaks (computed by the extra_active_regions rule)
     if args.extra_regions:
         active = set(region_ids(read_bed3(args.extra_regions)))
         df["Activity_intersect"] = np.where(region_ids(df).isin(active), "Active", "Inactive")

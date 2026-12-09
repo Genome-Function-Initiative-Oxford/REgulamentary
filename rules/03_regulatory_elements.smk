@@ -1,5 +1,15 @@
+# Steps 06-09: classification and plots.
+#
+#   <analysis>/<folder>/06_active_elements/extra_active_regions.bed  (only with an extra track)
+#   <analysis>/<folder>/08_REgulamentary/mlv_REgulamentary.csv       main result, one row per region
+#   <analysis>/<folder>/09_metaplot/metaplot_re.pdf, matrix.csv      profiles/heatmaps per RE class
+
+
 rule extra_active_regions:
-    """Candidate regions overlapping peaks of the optional extra track."""
+    """Candidate regions overlapping at least one peak of the optional extra track.
+
+    The classifier labels these regions "Active" in the Activity_intersect column.
+    """
     input:
         regions=f"{OUT}/{{folder}}/04_sort_regions/sort_union.bed",
         peaks=lambda wc: filtered_peaks(EXTRA_NAME),
@@ -10,6 +20,13 @@ rule extra_active_regions:
 
 
 rule regulamentary:
+    """Core REgulamentary classification (scripts/03_mlv_regulatory_elements.py).
+
+    For each region and mark: integrated signal (AUC) over the mark's peaks inside the region,
+    scaled by the mark's read count; marks are then ranked per region and rules on the ranks
+    assign Enhancer / Promoter / CTCF / Enhancer/CTCF / Promoter/CTCF. See the script for the rules.
+    Per-mark inputs are passed as MARK=path so the script never depends on argument order.
+    """
     input:
         regions=f"{OUT}/{{folder}}/04_sort_regions/sort_union.bed",
         peaks=[filtered_peaks(m) for m in MARKS],
@@ -44,6 +61,11 @@ rule regulamentary:
 
 
 rule metaplot:
+    """Mean profiles and heatmaps of the four marks for each RE class (scripts/04_metaplots.py).
+
+    matrix.csv is the computeMatrix table restricted to classified regions, with region ids
+    as first column and the RE / activity annotations as last columns (for custom plots).
+    """
     input:
         re=f"{OUT}/{{folder}}/08_REgulamentary/mlv_REgulamentary.csv",
         matrix=f"{OUT}/{{folder}}/05_compute_matrix/readable_matrix.mtx",

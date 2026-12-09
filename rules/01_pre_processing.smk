@@ -1,5 +1,15 @@
+# Steps 01-04: build each candidate region set and order its regions.
+#
+#   <analysis>/<folder>/01_union_peaks/union_peaks.bed        candidate regions
+#   <analysis>/<folder>/02_blacklist_removed/union_peaks.bed  minus blacklisted regions
+#   <analysis>/<folder>/03_multicov/multicov.bed              + H3K4me1 / H3K4me3 read counts
+#   <analysis>/<folder>/04_sort_regions/sort_union.bed        sorted by H3K4me1 - H3K4me3
+#
+# <folder> is ATAC, CTCF, merge (see region_sets) or a custom_regions name.
+
+
 rule single_peak_set:
-    """ATAC or CTCF peaks used directly as candidate regions."""
+    """ATAC or CTCF peaks used directly as candidate regions (overlapping peaks are not merged)."""
     input:
         lambda wc: filtered_peaks(wc.folder),
     output:
@@ -11,6 +21,7 @@ rule single_peak_set:
 
 
 rule merge_peak_sets:
+    """Union of ATAC and CTCF peaks: overlapping or adjacent peaks are merged into one region."""
     input:
         atac=filtered_peaks("ATAC"),
         ctcf=filtered_peaks("CTCF"),
@@ -23,7 +34,12 @@ rule merge_peak_sets:
 if CUSTOM_REGIONS:
 
     rule custom_regions:
-        """User regions of interest, as given (deduplicated, contigs filtered by genome.chrom_prefix)."""
+        """User regions of interest from custom_regions, kept as given.
+
+        Only the first three columns are used; exact duplicates are removed and contigs are filtered
+        by genome.chrom_prefix. Regions are not merged, so each input region gets its own annotation
+        (threshold 0 only matters if a LanceOtron file is given as regions).
+        """
         input:
             lambda wc: CUSTOM_REGIONS[wc.folder],
         output:
@@ -40,6 +56,7 @@ if CUSTOM_REGIONS:
 
 
 rule remove_blacklist:
+    """Drop regions overlapping the genome blacklist (skipped if genome.blacklist is "none")."""
     input:
         bed=f"{OUT}/{{folder}}/01_union_peaks/union_peaks.bed",
         blacklist=[GENOME["blacklist"]] if GENOME["blacklist"] else [],
@@ -53,6 +70,7 @@ rule remove_blacklist:
 
 
 rule multicoverages:
+    """Count H3K4me1 and H3K4me3 reads in each region (columns 4 and 5), used only for sorting."""
     input:
         bed=f"{OUT}/{{folder}}/02_blacklist_removed/union_peaks.bed",
         bam1=config["samples"]["H3K4me1"]["bam"],
@@ -64,6 +82,11 @@ rule multicoverages:
 
 
 rule sort_regions:
+    """Order regions from most H3K4me1-biased (enhancer-like) to most H3K4me3-biased (promoter-like).
+
+    This order is kept by computeMatrix (--sortRegions keep), so heatmaps read from enhancer-like
+    at the top to promoter-like at the bottom. It does not affect the classification.
+    """
     input:
         f"{OUT}/{{folder}}/03_multicov/multicov.bed",
     output:

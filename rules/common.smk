@@ -1,7 +1,14 @@
+# Shared configuration logic, included first by the Snakefile.
+# Everything here runs when the workflow is parsed (before any job starts): it resolves the genome,
+# the region sets to annotate and the tracks that need peaks, and stops early with a clear message
+# if the config is missing something.
+
 import os
 import re
 
+# the four marks used by the classifier, in the order used throughout the pipeline
 MARKS = ["H3K4me1", "H3K4me3", "H3K27ac", "CTCF"]
+# built-in candidate region sets: ATAC peaks, CTCF peaks, and their merged union
 BUILTIN_SETS = ["ATAC", "CTCF", "merge"]
 
 # Preset genomes: blacklists from the Boyle lab (ENCODE), TSS from refTSS (hg38, mm39) or UCSC refGene,
@@ -18,22 +25,26 @@ GENOMES = {
     "ce10": {"blacklist": "blacklists/ce10.bed", "tss": "TSS/TSS_ce10_refGene.bed", "gsize": "ce"},
 }
 
+# all outputs go under <analysis_name>/
 OUT = config["analysis_name"]
+# peak caller used for tracks given without peaks: "macs3" (from BAM) or "lanceotron" (from bigwig)
 CALLER = config["peak_calling"]["caller"]
 
 
 def is_set(value):
+    """False for missing values, empty strings and "none" (any case): the config's way of leaving something unset."""
     return value is not None and str(value).strip().lower() not in ("", "none")
 
 
 def resolve_genome(cfg):
     """`genome` is a preset name, or a mapping whose blacklist/tss/gsize override (or replace) the preset."""
-    if isinstance(cfg, str):
+    if isinstance(cfg, str):  # short form: genome: "hg38"
         cfg = {"name": cfg}
     name = cfg["name"]
     preset = GENOMES.get(name, {})
     genome = {"name": name, "chrom_prefix": cfg.get("chrom_prefix", "chr")}
     for key in ("blacklist", "tss", "gsize"):
+        # "default" (or key absent) -> preset value; "none" -> disabled; anything else -> user value
         value = cfg.get(key, "default")
         if str(value).lower() == "default":
             if key == "gsize" and key not in preset:
@@ -46,6 +57,7 @@ def resolve_genome(cfg):
                 )
             value = preset[key]
         genome[key] = value if is_set(value) else None
+    # the TSS file is always needed by the classifier (TSS_RE column); the blacklist is optional
     if genome["tss"] is None:
         raise ValueError("genome.tss is required (used for the TSS_RE annotation)")
     return genome
@@ -55,17 +67,21 @@ GENOME = resolve_genome(config["genome"])
 
 # candidate region sets: the selected built-in ones plus any user-provided regions of interest
 REGION_SETS = config.get("region_sets", BUILTIN_SETS)
+# custom_regions: {name: bed}; each name becomes an output folder, so it must be a safe, unused name
 CUSTOM_REGIONS = {k: v for k, v in (config.get("custom_regions") or {}).items() if is_set(v)}
 for _name in CUSTOM_REGIONS:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", _name):
         raise ValueError(f"custom_regions name '{_name}' must use only letters, digits, '_', '.', '-'")
     if _name in BUILTIN_SETS or _name.startswith("00_") or _name == "logs":
         raise ValueError(f"custom_regions name '{_name}' is reserved")
+# one output folder per region set: every step from 01_union_peaks onwards runs once per folder
 FOLDERS = REGION_SETS + list(CUSTOM_REGIONS)
 if not FOLDERS:
     raise ValueError("nothing to do: region_sets is empty and no custom_regions are given")
+# ATAC data are only needed if a region set is built from ATAC peaks
 USE_ATAC = "ATAC" in REGION_SETS or "merge" in REGION_SETS
 
+# optional extra track (e.g. Pol II, a TF): enabled when its bigwig is set; its peaks give Activity_intersect
 EXTRA = config.get("extra", {}) or {}
 HAS_EXTRA = is_set(EXTRA.get("bigwig"))
 EXTRA_NAME = EXTRA.get("name", "EXTRA") if HAS_EXTRA else None
@@ -79,12 +95,14 @@ if HAS_EXTRA:
         raise ValueError(f"extra.name '{EXTRA_NAME}' clashes with a built-in track name")
     TRACKS[EXTRA_NAME] = EXTRA
 
+# restrict wildcards to known names so that rules with similar output patterns are never ambiguous
 wildcard_constraints:
     track="|".join(TRACKS),
     folder="|".join(FOLDERS),
 
 
 def needs_calling(track):
+    """True if the config gives no peak file for this track, so the pipeline must call peaks."""
     return not is_set(TRACKS[track].get("peaks"))
 
 
@@ -108,6 +126,7 @@ def raw_peaks(track):
 
 
 def filtered_peaks(track):
+    """Peaks normalised to BED3 (thresholded if LanceOtron, contigs filtered by genome.chrom_prefix)."""
     return f"{OUT}/00_peaks/{track}/{track}_filtered.bed"
 
 

@@ -1,4 +1,12 @@
-"""Profiles and heatmaps of the four marks around each region, split by REgulamentary class."""
+"""Profiles and heatmaps of the four marks around each region, split by REgulamentary class.
+
+Inputs are the computeMatrix outputs (signal per bin around each region, and the regions in the same
+row order) and the REgulamentary table. Outputs:
+  * metaplot_re.pdf: one column per mark; top row = mean profile per RE class, then one heatmap per
+    class (row height proportional to the number of regions in the class);
+  * matrix.csv: the signal matrix of the classified regions, indexed by region id, with the RE and
+    activity annotations appended (e.g. for custom plots in custom_metaplot.ipynb).
+"""
 import argparse
 import re
 
@@ -15,7 +23,12 @@ MARKS = ["H3K4me1", "H3K4me3", "H3K27ac", "CTCF"]
 
 
 def read_matrix(path, labels):
-    """deepTools --outFileNameMatrix: 2 comment lines, 1 header line, then one row per region."""
+    """Read a deepTools --outFileNameMatrix table.
+
+    Layout: a '#genes' line, a '#downstream:..  upstream:..  bin size:..' line, a header line, then
+    one row per region with n_bins values for each track, tracks in --scoreFileName order. Columns
+    are renamed <label>.<bin> (1-based); flanks and bin size are returned for the axis labels.
+    """
     with open(path) as fh:
         fh.readline()
         meta = dict(re.findall(r"([\w ]+):(\d+)", fh.readline()))
@@ -29,6 +42,7 @@ def read_matrix(path, labels):
 
 
 def kb(bp):
+    """Format a distance in bp as kb for axis labels (2000 -> '2kb')."""
     return f"{bp / 1000:g}kb"
 
 
@@ -45,6 +59,7 @@ def main():
     args = parser.parse_args()
 
     matrix, n_bins, upstream, downstream, bin_size = read_matrix(args.matrix, args.labels)
+    # region ids come from computeMatrix's own region list, so rows and ids always match
     regions = pd.read_csv(args.regions, sep="\t", usecols=[0, 1, 2], dtype={0: str})
     regions.columns = ["chromosome", "start", "end"]
     if len(regions) != len(matrix):
@@ -56,18 +71,21 @@ def main():
     re_table.index = re_table["chromosome"] + ":" + re_table["start"].astype(str) + "-" + re_table["end"].astype(str)
     annotations = [c for c in ["RE", "Activity_H3K27ac", "Activity_intersect"] if c in re_table.columns]
 
+    # keep only classified regions (the classifier drops regions without signal) and add their labels
     matrix = matrix[matrix.index.isin(re_table.index)]
     matrix = matrix.join(re_table[annotations])
 
     mark_cols = {m: [f"{m}.{i}" for i in range(1, n_bins + 1)] for m in MARKS}
     all_mark_cols = sum(mark_cols.values(), [])
 
+    # colour/profile cap: "auto" = the smallest of the four marks' maxima, so no mark saturates the scale
     if args.upper_threshold == "auto":
         vmax = min(matrix[cols].values.max() for cols in mark_cols.values())
     else:
         vmax = float(args.upper_threshold)
     capped = matrix[all_mark_cols].clip(upper=vmax)
 
+    # RE classes from largest to smallest; heatmap heights scaled to 0-10 by class size
     classes = matrix["RE"].value_counts()
     sizes = np.array(classes.tolist() + [0, len(matrix)]).reshape(-1, 1)
     ratio = MinMaxScaler(feature_range=(0, 10)).fit_transform(sizes)[:-2, 0]
@@ -75,6 +93,7 @@ def main():
     fig, axs = plt.subplots(1 + len(classes), 4, figsize=(15, 20), gridspec_kw={"height_ratios": [1] + list(ratio)},
                             squeeze=False)
 
+    # top row: mean profile of each class, one line per class
     for clus in classes.index:
         subset = capped[matrix["RE"] == clus]
         for j, m in enumerate(MARKS):
@@ -86,6 +105,7 @@ def main():
     for j, m in enumerate(MARKS):
         axs[0, j].set_title(m)
 
+    # one heatmap row per class (regions keep the H3K4me1 - H3K4me3 order within each class)
     image = None
     for i, clus in enumerate(classes.index, start=1):
         subset = capped[matrix["RE"] == clus]
@@ -99,6 +119,7 @@ def main():
         ax.set_yticklabels([])
         ax.set_xticks([])
 
+    # x axis on the bottom row only: -upstream, reference point, +downstream
     centre = upstream / bin_size
     for ax in axs[-1]:
         ax.set_xticks([0, centre, n_bins - 1])
