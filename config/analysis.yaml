@@ -4,8 +4,29 @@
 ### Output folder for this analysis (must be unique)
 analysis_name: "analysis"
 
-### Reference genome: hg38 or mm39 (selects blacklist, TSS annotation and MACS3 genome size)
-genome: "hg38"
+### Reference genome.
+### name: a preset (hg38, hg19, mm39, mm10, mm9, dm6, dm3, ce11, ce10) or any name for another genome.
+### blacklist / tss / gsize: "default" uses the preset's file/value; otherwise give a path
+### (or a number / MACS3 shortcut for gsize). Non-preset genomes must set tss (and gsize to call
+### peaks with MACS3); blacklist can be "none" to skip blacklist filtering.
+### chrom_prefix: only contigs starting with this are kept ("" keeps all, e.g. for Ensembl-style names).
+### A plain string (genome: "hg38") is also accepted.
+genome:
+  name: "hg38"
+  blacklist: "default"
+  tss: "default"
+  gsize: "default"
+  chrom_prefix: "chr"
+
+### Candidate region sets to annotate: ATAC peaks, CTCF peaks and/or their union ("merge").
+### ATAC data are only needed when ATAC or merge is selected.
+region_sets: ["ATAC", "CTCF", "merge"]
+
+### Optional regions of interest (BED, one or more), each annotated as its own set in
+### <analysis_name>/<name>/. Example:
+###   custom_regions:
+###     gwas_snps_1kb: "/path/to/regions.bed"
+custom_regions: {}
 
 ### Input data.
 ### - bam and bigwig are required for the four marks; ATAC only needs what is used to get its peaks.

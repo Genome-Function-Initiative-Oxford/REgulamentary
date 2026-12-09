@@ -20,8 +20,26 @@ properties:
   analysis_name:
     type: string
   genome:
-    type: string
-    enum: ["hg38", "mm39"]
+    oneOf:
+      - type: string
+      - type: object
+        properties:
+          name: {type: string}
+          blacklist: {type: string}
+          tss: {type: string}
+          gsize: {type: [string, number]}
+          chrom_prefix: {type: string}
+        required: [name]
+  region_sets:
+    type: array
+    items:
+      type: string
+      enum: ["ATAC", "CTCF", "merge"]
+    uniqueItems: true
+    default: ["ATAC", "CTCF", "merge"]
+  custom_regions:
+    type: [object, "null"]
+    additionalProperties: {type: string}
   samples:
     type: object
     properties:
@@ -30,7 +48,7 @@ properties:
       H3K4me3: {$ref: "#/definitions/mark"}
       H3K27ac: {$ref: "#/definitions/mark"}
       CTCF: {$ref: "#/definitions/mark"}
-    required: [ATAC, H3K4me1, H3K4me3, H3K27ac, CTCF]
+    required: [H3K4me1, H3K4me3, H3K27ac, CTCF]
   peak_calling:
     type: object
     properties:

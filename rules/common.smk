@@ -1,15 +1,24 @@
 import os
+import re
 
 MARKS = ["H3K4me1", "H3K4me3", "H3K27ac", "CTCF"]
-FOLDERS = ["ATAC", "CTCF", "merge"]
+BUILTIN_SETS = ["ATAC", "CTCF", "merge"]
 
+# Preset genomes: blacklists from the Boyle lab (ENCODE), TSS from refTSS (hg38, mm39) or UCSC refGene,
+# gsize is the MACS3 effective genome size shortcut. See blacklists/README.md and TSS/README.md.
 GENOMES = {
     "hg38": {"blacklist": "blacklists/hg38.bed", "tss": "TSS/TSS_hg38_strict.bed", "gsize": "hs"},
+    "hg19": {"blacklist": "blacklists/hg19.bed", "tss": "TSS/TSS_hg19_refGene.bed", "gsize": "hs"},
     "mm39": {"blacklist": "blacklists/mm39.bed", "tss": "TSS/TSS_mm39_strict.bed", "gsize": "mm"},
+    "mm10": {"blacklist": "blacklists/mm10.bed", "tss": "TSS/TSS_mm10_refGene.bed", "gsize": "mm"},
+    "mm9": {"blacklist": "blacklists/mm9.bed", "tss": "TSS/TSS_mm9_refGene.bed", "gsize": "mm"},
+    "dm6": {"blacklist": "blacklists/dm6.bed", "tss": "TSS/TSS_dm6_refGene.bed", "gsize": "dm"},
+    "dm3": {"blacklist": "blacklists/dm3.bed", "tss": "TSS/TSS_dm3_refGene.bed", "gsize": "dm"},
+    "ce11": {"blacklist": "blacklists/ce11.bed", "tss": "TSS/TSS_ce11_refGene.bed", "gsize": "ce"},
+    "ce10": {"blacklist": "blacklists/ce10.bed", "tss": "TSS/TSS_ce10_refGene.bed", "gsize": "ce"},
 }
 
 OUT = config["analysis_name"]
-GENOME = GENOMES[config["genome"]]
 CALLER = config["peak_calling"]["caller"]
 
 
@@ -17,12 +26,54 @@ def is_set(value):
     return value is not None and str(value).strip().lower() not in ("", "none")
 
 
+def resolve_genome(cfg):
+    """`genome` is a preset name, or a mapping whose blacklist/tss/gsize override (or replace) the preset."""
+    if isinstance(cfg, str):
+        cfg = {"name": cfg}
+    name = cfg["name"]
+    preset = GENOMES.get(name, {})
+    genome = {"name": name, "chrom_prefix": cfg.get("chrom_prefix", "chr")}
+    for key in ("blacklist", "tss", "gsize"):
+        value = cfg.get(key, "default")
+        if str(value).lower() == "default":
+            if key == "gsize" and key not in preset:
+                genome[key] = None  # only needed when calling peaks with MACS3 (checked below)
+                continue
+            if key not in preset:
+                raise ValueError(
+                    f"genome '{name}' is not a preset ({', '.join(GENOMES)}): set genome.{key} explicitly"
+                    + (" (or 'none' to skip blacklist filtering)" if key == "blacklist" else "")
+                )
+            value = preset[key]
+        genome[key] = value if is_set(value) else None
+    if genome["tss"] is None:
+        raise ValueError("genome.tss is required (used for the TSS_RE annotation)")
+    return genome
+
+
+GENOME = resolve_genome(config["genome"])
+
+# candidate region sets: the selected built-in ones plus any user-provided regions of interest
+REGION_SETS = config.get("region_sets", BUILTIN_SETS)
+CUSTOM_REGIONS = {k: v for k, v in (config.get("custom_regions") or {}).items() if is_set(v)}
+for _name in CUSTOM_REGIONS:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", _name):
+        raise ValueError(f"custom_regions name '{_name}' must use only letters, digits, '_', '.', '-'")
+    if _name in BUILTIN_SETS or _name.startswith("00_") or _name == "logs":
+        raise ValueError(f"custom_regions name '{_name}' is reserved")
+FOLDERS = REGION_SETS + list(CUSTOM_REGIONS)
+if not FOLDERS:
+    raise ValueError("nothing to do: region_sets is empty and no custom_regions are given")
+USE_ATAC = "ATAC" in REGION_SETS or "merge" in REGION_SETS
+
 EXTRA = config.get("extra", {}) or {}
 HAS_EXTRA = is_set(EXTRA.get("bigwig"))
 EXTRA_NAME = EXTRA.get("name", "EXTRA") if HAS_EXTRA else None
 
-# every track that can have peaks: ATAC, the four marks, and the optional extra track
-TRACKS = {"ATAC": config["samples"]["ATAC"], **{m: config["samples"][m] for m in MARKS}}
+# every track that can have peaks: ATAC (if used), the four marks, and the optional extra track
+TRACKS = {m: config["samples"][m] for m in MARKS}
+if USE_ATAC:
+    TRACKS["ATAC"] = config["samples"].get("ATAC") or {}
 if HAS_EXTRA:
     if EXTRA_NAME in TRACKS:
         raise ValueError(f"extra.name '{EXTRA_NAME}' clashes with a built-in track name")
@@ -64,6 +115,8 @@ def filtered_peaks(track):
 for _track in TRACKS:
     if needs_calling(_track):
         calling_input(_track)
+if CALLER == "macs3" and any(needs_calling(t) for t in TRACKS) and GENOME["gsize"] is None:
+    raise ValueError("genome.gsize is required to call peaks with MACS3")
 for _mark in MARKS:
     for _key in ("bam", "bigwig"):
         if not is_set(config["samples"][_mark].get(_key)):

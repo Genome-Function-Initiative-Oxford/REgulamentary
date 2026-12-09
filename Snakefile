@@ -2,8 +2,9 @@ from snakemake.utils import min_version, validate
 
 min_version("7.0.0")
 
-
-configfile: "config/analysis.yaml"
+# no default configfile: run with --configfile=config/<your_config>.yaml (see config/analysis.yaml)
+if not config:
+    raise ValueError("No configuration given: run with --configfile=config/<your_config>.yaml")
 
 
 validate(config, schema="config/schema/config.schema.yaml")

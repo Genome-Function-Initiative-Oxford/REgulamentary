@@ -45,8 +45,12 @@ rule filter_peaks:
         f"{OUT}/00_peaks/{{track}}/{{track}}_filtered.bed",
     params:
         threshold=config["peak_calling"]["lanceotron_threshold"],
+        prefix=GENOME["chrom_prefix"],
     shell:
-        "python scripts/01_filter_peaks.py --peaks {input} --threshold {params.threshold} --output {output}"
+        """
+        python scripts/01_filter_peaks.py --peaks {input} --threshold {params.threshold} \
+            --chrom-prefix {params.prefix:q} --output {output}
+        """
 
 
 rule read_count:

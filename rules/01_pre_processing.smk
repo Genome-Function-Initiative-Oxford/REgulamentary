@@ -1,27 +1,55 @@
-rule union_peaks:
+rule single_peak_set:
+    """ATAC or CTCF peaks used directly as candidate regions."""
+    input:
+        lambda wc: filtered_peaks(wc.folder),
+    output:
+        f"{OUT}/{{folder}}/01_union_peaks/union_peaks.bed",
+    wildcard_constraints:
+        folder="ATAC|CTCF",
+    shell:
+        "cp {input} {output}"
+
+
+rule merge_peak_sets:
     input:
         atac=filtered_peaks("ATAC"),
         ctcf=filtered_peaks("CTCF"),
     output:
-        atac=f"{OUT}/ATAC/01_union_peaks/union_peaks.bed",
-        ctcf=f"{OUT}/CTCF/01_union_peaks/union_peaks.bed",
-        merged=f"{OUT}/merge/01_union_peaks/union_peaks.bed",
+        f"{OUT}/merge/01_union_peaks/union_peaks.bed",
     shell:
-        """
-        cp {input.atac} {output.atac}
-        cp {input.ctcf} {output.ctcf}
-        cat {input.atac} {input.ctcf} | bedtools sort | bedtools merge > {output.merged}
-        """
+        "cat {input.atac} {input.ctcf} | bedtools sort | bedtools merge > {output}"
+
+
+if CUSTOM_REGIONS:
+
+    rule custom_regions:
+        """User regions of interest, as given (deduplicated, contigs filtered by genome.chrom_prefix)."""
+        input:
+            lambda wc: CUSTOM_REGIONS[wc.folder],
+        output:
+            f"{OUT}/{{folder}}/01_union_peaks/union_peaks.bed",
+        wildcard_constraints:
+            folder="|".join(CUSTOM_REGIONS),
+        params:
+            prefix=GENOME["chrom_prefix"],
+        shell:
+            """
+            python scripts/01_filter_peaks.py --peaks {input} --threshold 0 --chrom-prefix {params.prefix:q} --output - \
+                | sort -k1,1 -k2,2n -u > {output}
+            """
 
 
 rule remove_blacklist:
     input:
         bed=f"{OUT}/{{folder}}/01_union_peaks/union_peaks.bed",
-        blacklist=GENOME["blacklist"],
+        blacklist=[GENOME["blacklist"]] if GENOME["blacklist"] else [],
     output:
         f"{OUT}/{{folder}}/02_blacklist_removed/union_peaks.bed",
-    shell:
-        "bedtools intersect -a {input.bed} -b {input.blacklist} -v | cut -f1-3 > {output}"
+    run:
+        if input.blacklist:
+            shell("bedtools intersect -a {input.bed} -b {input.blacklist} -v | cut -f1-3 > {output}")
+        else:
+            shell("cut -f1-3 {input.bed} > {output}")
 
 
 rule multicoverages:

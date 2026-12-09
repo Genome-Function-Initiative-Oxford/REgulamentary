@@ -80,7 +80,25 @@ For each of `ATAC`, `H3K4me1`, `H3K4me3`, `H3K27ac` and `CTCF` the config takes 
 - `peaks` can be a LanceOtron output (filtered on `overall_peak_score >= lanceotron_threshold`), a MACS3 narrowPeak/broadPeak or a plain BED.
 - Set `peaks: "none"` to let REgulamentary call the peaks itself with `peak_calling.caller`: **MACS3** (default, called from the `bam`) or **LanceOtron** (called from the `bigwig`). For example, providing only the ATAC `bam` is enough to start from ATAC-seq reads.
 
-Other options: `genome` (`hg38` or `mm39`; selects blacklist, TSS annotation and MACS3 genome size), `peak_calling.macs3_params`, an optional `extra` track (e.g. Pol II or a TF) used to annotate activity, the `compute_matrix` flanks and the `metaplot` title/colour cap. `config/endothelial-cell-of-umbilical-vein.yaml` is a filled-in example.
+**Genome / species.** `genome.name` can be a preset, which comes with a blacklist, TSS annotation and MACS3 genome size:
+
+| species | presets |
+|---|---|
+| human | `hg38`, `hg19` |
+| mouse | `mm39`, `mm10`, `mm9` |
+| fly | `dm6`, `dm3` |
+| worm | `ce11`, `ce10` |
+
+Any other genome works as well. Give your own `genome.tss` (BED of TSS positions), `genome.blacklist` (BED, or `"none"`) and, to call peaks with MACS3, `genome.gsize`. For contig names without the `chr` prefix (e.g. Ensembl), set `genome.chrom_prefix: ""`. The same keys also override single files of a preset. See `blacklists/README.md` and `TSS/README.md` for the sources.
+
+**Regions to annotate.** By default REgulamentary annotates three candidate region sets: ATAC peaks, CTCF peaks and their union (`region_sets: ["ATAC", "CTCF", "merge"]`). You can also annotate your own **regions of interest** by listing one or more BED files:
+```
+custom_regions:
+  my_regions: "/path/to/regions.bed"
+```
+Each one is processed like the built-in sets, in `<analysis_name>/my_regions/`. With `region_sets: []` only the custom regions are run, and ATAC data are then not needed.
+
+Other options: `peak_calling.macs3_params`, an optional `extra` track (e.g. Pol II or a TF) used to annotate activity, the `compute_matrix` flanks and the `metaplot` title/colour cap. `config/endothelial-cell-of-umbilical-vein.yaml` is a filled-in example.
 
 ### 2. Run
 From the repository folder:
@@ -91,7 +109,7 @@ snakemake --configfile=config/my_analysis.yaml --cores 8
 Add `-n` for a dry run. `submit.sh` is an example SLURM submission script.
 
 ### 3. Outputs
-Everything is written to `<analysis_name>/`. Peaks (`00_peaks/`) and read counts (`00_read_count/`) are shared. The analysis is then run on three candidate region sets: `ATAC/` (ATAC peaks), `CTCF/` (CTCF peaks) and `merge/` (their union). Each set has:
+Everything is written to `<analysis_name>/`. Peaks (`00_peaks/`) and read counts (`00_read_count/`) are shared. The analysis is then run on each candidate region set: `ATAC/` (ATAC peaks), `CTCF/` (CTCF peaks), `merge/` (their union) and one folder per custom region set. Each set has:
 
 | folder | content |
 |---|---|
