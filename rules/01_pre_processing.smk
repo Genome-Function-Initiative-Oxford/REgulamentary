@@ -92,8 +92,8 @@ else:
         """
         input:
             bed=f"{OUT}/{{folder}}/02_blacklist_removed/union_peaks.bed",
-            bw1=config["samples"]["H3K4me1"]["bigwig"],
-            bw2=config["samples"]["H3K4me3"]["bigwig"],
+            bw1=signal_bigwig("H3K4me1"),
+            bw2=signal_bigwig("H3K4me3"),
         output:
             f"{OUT}/{{folder}}/03_multicov/multicov.bed",
         params:

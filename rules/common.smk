@@ -38,12 +38,15 @@ INPUT_MODE = config.get("input_mode", "bam")
 #   reads         signal / (mapped reads with MAPQ >= 30 / 1e6)       -> needs BAMs; for raw bigwigs
 #   bigwig_total  signal / (total bigwig signal / 1e3 / 1e6)          -> any bigwig, no BAM needed
 #   none          signal as is                                         -> bigwigs already comparable
+#   zen           ZEN-normalised bigwigs (made from the BAM in bam mode, from the given bigwig in
+#                 bigwig mode), used as they are                       -> see rule zen_normalisation
 # "default" is "reads" in bam mode and "bigwig_total" in bigwig mode.
 NORMALISATION = config.get("normalisation", "default")
 if NORMALISATION == "default":
     NORMALISATION = "reads" if INPUT_MODE == "bam" else "bigwig_total"
 if NORMALISATION == "reads" and INPUT_MODE != "bam":
     raise ValueError('normalisation "reads" needs BAMs: use input_mode "bam" or another normalisation')
+ZEN = NORMALISATION == "zen"
 
 
 def is_set(value):
@@ -145,13 +148,27 @@ def filtered_peaks(track):
     return f"{OUT}/00_peaks/{track}/{track}_filtered.bed"
 
 
+def zen_source(track):
+    """What ZEN normalises: "bam" (coverage made from the BAM) in bam mode when the track has a BAM, else "bigwig"."""
+    return "bam" if INPUT_MODE == "bam" and is_set(TRACKS[track].get("bam")) else "bigwig"
+
+
+def signal_bigwig(track):
+    """Bigwig whose signal is measured (classifier, region sorting, matrix): the ZEN one with normalisation zen."""
+    if ZEN:
+        return f"{OUT}/00_normalisation/zen/{track}.bw"
+    return TRACKS[track]["bigwig"]
+
+
 # fail at DAG-building time rather than mid-run if something needed is missing
 for _track in TRACKS:
     if needs_calling(_track):
         calling_input(_track)
 if CALLER == "macs3" and INPUT_MODE == "bam" and any(needs_calling(t) for t in TRACKS) and GENOME["gsize"] is None:
     raise ValueError("genome.gsize is required to call peaks with MACS3")
+# marks: the BAM is needed in bam mode; the bigwig too, except with zen in bam mode (ZEN bigwig made from the BAM)
 for _mark in MARKS:
-    for _key in ("bam", "bigwig") if INPUT_MODE == "bam" else ("bigwig",):
+    _needed = (["bam"] if INPUT_MODE == "bam" else []) + ([] if ZEN and INPUT_MODE == "bam" else ["bigwig"])
+    for _key in _needed:
         if not is_set(config["samples"][_mark].get(_key)):
             raise ValueError(f"samples.{_mark}.{_key} is required")

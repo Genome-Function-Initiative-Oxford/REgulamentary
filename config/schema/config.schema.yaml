@@ -28,10 +28,11 @@ definitions:
           Peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or BED). "none" to call peaks
           in the pipeline with peak_calling.caller.
   mark:
-    description: A histone mark or CTCF track; bigwig is required (bam too with input_mode "bam", checked in common.smk).
+    description: >-
+      A histone mark or CTCF track. bigwig is required (except with normalisation zen in input_mode
+      "bam"), bam too with input_mode "bam"; checked in common.smk.
     allOf:
       - $ref: "#/definitions/track"
-      - required: [bigwig]
 
 type: object
 
@@ -72,12 +73,23 @@ properties:
     description: '"bam": BAMs + bigwigs; "bigwig": bigwigs only, no BAM needed.'
   normalisation:
     type: string
-    enum: ["default", "reads", "bigwig_total", "none"]
+    enum: ["default", "reads", "bigwig_total", "none", "zen"]
     default: "default"
     description: >-
       Scaling of each mark's signal: reads (mapped reads per million, needs BAMs; for raw bigwigs),
-      bigwig_total (total bigwig signal; any bigwig), none, or default (reads in bam mode,
-      bigwig_total in bigwig mode).
+      bigwig_total (total bigwig signal; any bigwig), none, zen (ZEN-normalised bigwigs, made from
+      the BAMs in bam mode or from the given un-normalised bigwigs in bigwig mode), or default
+      (reads in bam mode, bigwig_total in bigwig mode).
+  zen:
+    type: object
+    description: ZEN settings (normalisation zen).
+    properties:
+      bam_coverage_params:
+        type: string
+        default: "--binSize 1"
+        description: >-
+          input_mode "bam" - bamCoverage options for the un-normalised coverage given to ZEN
+          (--extendReads is added for paired-end BAMs).
   region_sets:
     type: array
     description: >-

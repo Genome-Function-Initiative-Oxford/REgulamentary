@@ -3,6 +3,7 @@
 #   <analysis>/00_peaks/<track>/<track>_called_peaks.bed   peaks called here (only for tracks without peaks)
 #   <analysis>/00_peaks/<track>/<track>_filtered.bed       BED3 peaks used downstream (all tracks)
 #   <analysis>/00_normalisation/<mark>.txt                  library size per mark, for signal scaling
+#   <analysis>/00_normalisation/zen/<track>.bw              ZEN-normalised bigwig (normalisation: zen only)
 #
 # <track> is ATAC, one of the four marks, or the extra track name.
 
@@ -147,8 +148,66 @@ elif NORMALISATION == "bigwig_total":
 else:
 
     rule library_size:
-        """No normalisation: a library size of 1e6 makes the classifier's scaling factor 1."""
+        """No scaling (none, or zen whose bigwigs are already comparable): library size 1e6 = factor 1."""
         output:
             f"{OUT}/00_normalisation/{{track}}.txt",
         shell:
             "echo 1000000 > {output}"
+
+
+# ZEN (Zone Equalisation Normalisation), as in the group's upstream pipelines: the marks (and the extra
+# track) are measured on ZEN-normalised bigwigs instead of the given ones. Peaks are still called on
+# the original BAM/bigwig.
+if ZEN:
+
+    rule raw_coverage:
+        """Un-normalised coverage bigwig from the BAM, the input ZEN expects (input_mode: bam).
+
+        Paired-end reads (detected from the BAM flags) are extended to the fragment (--extendReads).
+        Bin size and other bamCoverage options: zen.bam_coverage_params.
+        """
+        input:
+            bam=lambda wc: TRACKS[wc.track]["bam"],
+        output:
+            temp(f"{OUT}/00_normalisation/zen/raw/{{track}}.bw"),
+        params:
+            extra=config.get("zen", {}).get("bam_coverage_params", "--binSize 1"),
+        threads: 4
+        log:
+            f"{OUT}/logs/raw_coverage_{{track}}.log",
+        shell:
+            """
+            paired=$( (samtools view -f 1 {input.bam} || true) | head -n 1 | wc -l )
+            extend=$( [ "$paired" -gt 0 ] && echo --extendReads || true )
+            bamCoverage -b {input.bam} -o {output} -p {threads} $extend {params.extra} 2> {log}
+            """
+
+    rule zen_normalisation:
+        """ZEN-normalise the track's un-normalised bigwig (scripts/05_zen_normalise.py).
+
+        In bam mode the bigwig comes from rule raw_coverage; in bigwig mode it is the given bigwig,
+        which should then be raw coverage. The genome blacklist (if any) is masked. ZEN's working
+        folder (smoothed signal, zones, statistics) is removed once the bigwig is written.
+        """
+        input:
+            lambda wc: f"{OUT}/00_normalisation/zen/raw/{wc.track}.bw" if zen_source(wc.track) == "bam"
+            else TRACKS[wc.track]["bigwig"],
+        output:
+            f"{OUT}/00_normalisation/zen/{{track}}.bw",
+        params:
+            workdir=f"{OUT}/00_normalisation/zen/work_{{track}}",
+            blacklist=GENOME["blacklist"] or "",
+            prefix=GENOME["chrom_prefix"],
+        # about 7 GB for a whole-genome track; more than 4 cores barely speed ZEN up
+        threads: 4
+        resources:
+            mem_mb=16000,
+        log:
+            f"{OUT}/logs/zen_normalisation_{{track}}.log",
+        shell:
+            """
+            rm -rf {params.workdir}
+            python scripts/05_zen_normalise.py --bigwig {input} --output {output} --workdir {params.workdir} \
+                --blacklist {params.blacklist:q} --chrom-prefix {params.prefix:q} --cores {threads} > {log} 2>&1
+            rm -rf {params.workdir}
+            """

@@ -40,11 +40,23 @@ input_mode: "bam"
 ### - "bigwig_total": divide by the bigwig's total signal (pseudo read count = total / 1000).
 ###                   Works with raw or already normalised bigwigs, no BAM needed.
 ### - "none":         use bigwig values as they are (bigwigs must already be comparable).
+### - "zen":          ZEN (Zone Equalisation Normalisation), as in the upstream pipelines. input_mode "bam":
+###                   un-normalised coverage is made from each BAM (bamCoverage) and ZEN-normalised (the
+###                   marks' bigwigs are then not needed). input_mode "bigwig": the given bigwigs are
+###                   ZEN-normalised, so they should be un-normalised coverage. The ZEN bigwigs
+###                   (<analysis_name>/00_normalisation/zen/) are used for all signal; peaks are still
+###                   called on the original data. Needs ~16 GB RAM per whole-genome track.
 ### - "default":      "reads" with input_mode "bam", "bigwig_total" with input_mode "bigwig".
 normalisation: "default"
 
+### ZEN settings (normalisation "zen" in input_mode "bam" only): bamCoverage options for the
+### un-normalised coverage (paired-end reads are always extended to the fragment).
+zen:
+  bam_coverage_params: "--binSize 1"
+
 ### Input data.
-### - bigwig is required for the four marks; bam too with input_mode "bam".
+### - bigwig is required for the four marks (except with normalisation "zen" in input_mode "bam");
+###   bam too with input_mode "bam".
 ###   ATAC only needs what is used to get its peaks.
 ### - peaks: a peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or plain BED).
 ###   Set to "none" to call peaks in this pipeline with `peak_calling.caller`.

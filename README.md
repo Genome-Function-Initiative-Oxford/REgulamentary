@@ -94,6 +94,7 @@ For each of `ATAC`, `H3K4me1`, `H3K4me3`, `H3K27ac` and `CTCF` the config takes 
 - `reads`: mapped reads (MAPQ ≥ 30) per million, from the BAM. This is right for bigwigs of raw coverage. **If your bigwigs are already normalised (CPM, RPKM, RPGC …), this normalises twice and penalises the more deeply sequenced marks.**
 - `bigwig_total`: the bigwig's total signal (pseudo read count = total / 1000). This works for raw or already normalised bigwigs and needs no BAM.
 - `none`: bigwig values are used as they are.
+- `zen`: [ZEN](https://github.com/Genome-Function-Initiative-Oxford/Zone-Equalisation-Normalisation) (Zone Equalisation Normalisation), as in the group's upstream pipelines. In bam mode, un-normalised coverage is made from each BAM with bamCoverage (paired-end reads extended; options in `zen.bam_coverage_params`, default 1 bp bins) and then ZEN-normalised, so the marks' bigwigs are not needed. In bigwig mode, the given bigwigs are ZEN-normalised, so they should be un-normalised coverage. The ZEN bigwigs (`00_normalisation/zen/`) are used for all signal: classifier, region ordering and metaplots. Peaks are still called on the original data. ZEN needs about 16 GB RAM per whole-genome track.
 - `default`: `reads` in bam mode, `bigwig_total` in bigwig mode.
 
 **MACS3 from bigwigs.** MACS3 cannot read bigwigs. The bigwig is converted to a bedGraph of fold-enrichment over its genome-wide mean, and `macs3 bdgpeakcall` keeps regions with fold ≥ `peak_calling.macs3_bigwig_fold` (default 5). On erythroid H3K27ac, H3K4me1, H3K4me3 and CTCF bigwigs, a fold of 5 recovered 98–99% of the LanceOtron peaks. Raise the fold for fewer, stronger peaks. `macs3_bigwig_params` sets the minimum peak length and the maximum gap.
@@ -160,6 +161,11 @@ rm -rf REgulamentary
 
 ### :warning: Warning for University of Oxford CCB users :warning:
 When using this repository, use the default terminal and __do not__ load any module in the server (if logged-in).
+
+***
+
+### Licence
+REgulamentary is released under the GPL-3.0 licence (`LICENSE`). `scripts/ZEN_norm/` contains the ZEN code of the Genome Function Initiative (University of Oxford), under its own MIT licence (`scripts/ZEN_norm/LICENSE`).
 
 ***
 

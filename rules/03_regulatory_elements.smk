@@ -30,7 +30,7 @@ rule regulamentary:
     input:
         regions=f"{OUT}/{{folder}}/04_sort_regions/sort_union.bed",
         peaks=[filtered_peaks(m) for m in MARKS],
-        bigwigs=[config["samples"][m]["bigwig"] for m in MARKS],
+        bigwigs=[signal_bigwig(m) for m in MARKS],
         counts=[f"{OUT}/00_normalisation/{m}.txt" for m in MARKS],
         tss=GENOME["tss"],
         extra=lambda wc: [f"{OUT}/{wc.folder}/06_active_elements/extra_active_regions.bed"] if HAS_EXTRA else [],

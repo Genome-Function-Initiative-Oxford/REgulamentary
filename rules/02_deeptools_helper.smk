@@ -5,7 +5,8 @@
 #   <analysis>/<folder>/05_compute_matrix/sorted_regions.mtx   regions in matrix row order
 
 # the four marks, plus the extra track if configured; labels name the matrix columns (<label>.<bin>)
-MATRIX_BIGWIGS = [config["samples"][m]["bigwig"] for m in MARKS] + ([EXTRA["bigwig"]] if HAS_EXTRA else [])
+# (ZEN-normalised bigwigs with normalisation: zen)
+MATRIX_BIGWIGS = [signal_bigwig(m) for m in MARKS] + ([signal_bigwig(EXTRA_NAME)] if HAS_EXTRA else [])
 MATRIX_LABELS = MARKS + ([EXTRA_NAME] if HAS_EXTRA else [])
 
 
