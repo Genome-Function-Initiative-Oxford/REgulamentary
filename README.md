@@ -76,9 +76,27 @@ Copy the template and fill in your paths:
 cp config/analysis.yaml config/my_analysis.yaml
 ```
 For each of `ATAC`, `H3K4me1`, `H3K4me3`, `H3K27ac` and `CTCF` the config takes a `bam`, a `bigwig` and `peaks`:
-- `bam` and `bigwig` are required for the four histone/CTCF marks.
+- `bigwig` is required for the four histone/CTCF marks; `bam` too when running from BAMs (see below).
 - `peaks` can be a LanceOtron output (filtered on `overall_peak_score >= lanceotron_threshold`), a MACS3 narrowPeak/broadPeak or a plain BED.
-- Set `peaks: "none"` to let REgulamentary call the peaks itself with `peak_calling.caller`: **MACS3** (default, called from the `bam`) or **LanceOtron** (called from the `bigwig`). For example, providing only the ATAC `bam` is enough to start from ATAC-seq reads.
+- Set `peaks: "none"` to let REgulamentary call the peaks itself with `peak_calling.caller` (**MACS3**, default, or **LanceOtron**). For example, providing only the ATAC `bam` (or `bigwig`) is enough to start from ATAC-seq data.
+
+**BAM or bigwig input.** `input_mode` selects what the pipeline is run from:
+
+| | `input_mode: "bam"` (default) | `input_mode: "bigwig"` |
+|---|---|---|
+| files needed for the marks | BAM + bigwig | bigwig only |
+| default normalisation | mapped reads (`reads`) | total bigwig signal (`bigwig_total`) |
+| region ordering (heatmaps) | H3K4me1 − H3K4me3 read counts | H3K4me1 − H3K4me3 mean bigwig signal |
+| MACS3 peak calling | `macs3 callpeak` on the BAM | `macs3 bdgpeakcall` on the bigwig |
+| LanceOtron peak calling | on the bigwig | on the bigwig |
+
+**Normalisation.** Before the marks are compared, each mark's signal is divided by a library size, set with `normalisation`:
+- `reads`: mapped reads (MAPQ ≥ 30) per million, from the BAM. This is right for bigwigs of raw coverage. **If your bigwigs are already normalised (CPM, RPKM, RPGC …), this normalises twice and penalises the more deeply sequenced marks.**
+- `bigwig_total`: the bigwig's total signal (pseudo read count = total / 1000). This works for raw or already normalised bigwigs and needs no BAM.
+- `none`: bigwig values are used as they are.
+- `default`: `reads` in bam mode, `bigwig_total` in bigwig mode.
+
+**MACS3 from bigwigs.** MACS3 cannot read bigwigs. The bigwig is converted to a bedGraph of fold-enrichment over its genome-wide mean, and `macs3 bdgpeakcall` keeps regions with fold ≥ `peak_calling.macs3_bigwig_fold` (default 5). On erythroid H3K27ac, H3K4me1, H3K4me3 and CTCF bigwigs, a fold of 5 recovered 98–99% of the LanceOtron peaks. Raise the fold for fewer, stronger peaks. `macs3_bigwig_params` sets the minimum peak length and the maximum gap.
 
 **Genome / species.** `genome.name` can be a preset, which comes with a blacklist, TSS annotation and MACS3 genome size:
 
@@ -109,7 +127,7 @@ snakemake --configfile=config/my_analysis.yaml --cores 8
 Add `-n` for a dry run. `submit.sh` is an example SLURM submission script.
 
 ### 3. Outputs
-Everything is written to `<analysis_name>/`. Peaks (`00_peaks/`) and read counts (`00_read_count/`) are shared. The analysis is then run on each candidate region set: `ATAC/` (ATAC peaks), `CTCF/` (CTCF peaks), `merge/` (their union) and one folder per custom region set. Each set has:
+Everything is written to `<analysis_name>/`. Peaks (`00_peaks/`) and normalisation factors (`00_normalisation/`) are shared. The analysis is then run on each candidate region set: `ATAC/` (ATAC peaks), `CTCF/` (CTCF peaks), `merge/` (their union) and one folder per custom region set. Each set has:
 
 | folder | content |
 |---|---|

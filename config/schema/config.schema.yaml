@@ -14,20 +14,24 @@ definitions:
     properties:
       bam:
         type: string
-        description: Aligned reads (indexed BAM). Needed for the marks, and to call peaks with MACS3.
+        description: >-
+          Aligned reads (indexed BAM). Needed for the marks and for MACS3 peak calling with
+          input_mode "bam"; ignored with input_mode "bigwig".
       bigwig:
         type: string
-        description: Coverage track. Needed for the marks, and to call peaks with LanceOtron.
+        description: >-
+          Coverage track. Needed for the marks, and to call peaks with LanceOtron or with MACS3
+          in input_mode "bigwig".
       peaks:
         type: string
         description: >-
           Peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or BED). "none" to call peaks
           in the pipeline with peak_calling.caller.
   mark:
-    description: A histone mark or CTCF track; bam and bigwig are required.
+    description: A histone mark or CTCF track; bigwig is required (bam too with input_mode "bam", checked in common.smk).
     allOf:
       - $ref: "#/definitions/track"
-      - required: [bam, bigwig]
+      - required: [bigwig]
 
 type: object
 
@@ -61,6 +65,19 @@ properties:
             type: string
             description: Keep only contigs starting with this prefix ("" keeps all). Default "chr".
         required: [name]
+  input_mode:
+    type: string
+    enum: ["bam", "bigwig"]
+    default: "bam"
+    description: '"bam": BAMs + bigwigs; "bigwig": bigwigs only, no BAM needed.'
+  normalisation:
+    type: string
+    enum: ["default", "reads", "bigwig_total", "none"]
+    default: "default"
+    description: >-
+      Scaling of each mark's signal: reads (mapped reads per million, needs BAMs; for raw bigwigs),
+      bigwig_total (total bigwig signal; any bigwig), none, or default (reads in bam mode,
+      bigwig_total in bigwig mode).
   region_sets:
     type: array
     description: >-
@@ -94,11 +111,21 @@ properties:
       caller:
         type: string
         enum: ["macs3", "lanceotron"]
-        description: macs3 calls from the BAM, lanceotron from the bigwig.
+        description: macs3 (from the BAM in bam mode, from the bigwig in bigwig mode) or lanceotron (from the bigwig).
       macs3_params:
         type: string
         default: "--format AUTO -q 0.05"
-        description: Extra `macs3 callpeak` options (--gsize is added from genome).
+        description: input_mode "bam" - extra `macs3 callpeak` options (--gsize is added from genome).
+      macs3_bigwig_fold:
+        type: number
+        default: 5
+        description: >-
+          input_mode "bigwig" - cutoff for `macs3 bdgpeakcall`, as fold-enrichment over the
+          genome-wide mean signal of the bigwig.
+      macs3_bigwig_params:
+        type: string
+        default: "-l 200 -g 30"
+        description: input_mode "bigwig" - other `macs3 bdgpeakcall` options (min peak length, max gap).
       lanceotron_threshold:
         type: number
         default: 0.5
@@ -114,7 +141,7 @@ properties:
         pattern: "^[A-Za-z0-9_-]+$"
         description: Label of the track; must differ from ATAC and the mark names.
       bigwig: {type: string, description: Coverage track of the extra data ("none" disables it).}
-      bam: {type: string, description: BAM, needed only to call its peaks with MACS3.}
+      bam: {type: string, description: 'BAM, needed only to call its peaks with MACS3 in input_mode "bam".'}
       peaks: {type: string, description: Peak file, or "none" to call peaks.}
   compute_matrix:
     type: object

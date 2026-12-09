@@ -27,8 +27,23 @@ GENOMES = {
 
 # all outputs go under <analysis_name>/
 OUT = config["analysis_name"]
-# peak caller used for tracks given without peaks: "macs3" (from BAM) or "lanceotron" (from bigwig)
+# peak caller used for tracks given without peaks: "macs3" or "lanceotron" (always from the bigwig)
 CALLER = config["peak_calling"]["caller"]
+
+# input_mode "bam": BAMs are used for read-count normalisation, region sorting and MACS3 peak calling.
+# input_mode "bigwig": everything comes from the bigwigs and no BAM is needed.
+INPUT_MODE = config.get("input_mode", "bam")
+
+# How each mark's signal is scaled before marks are compared (see rule library_size):
+#   reads         signal / (mapped reads with MAPQ >= 30 / 1e6)       -> needs BAMs; for raw bigwigs
+#   bigwig_total  signal / (total bigwig signal / 1e3 / 1e6)          -> any bigwig, no BAM needed
+#   none          signal as is                                         -> bigwigs already comparable
+# "default" is "reads" in bam mode and "bigwig_total" in bigwig mode.
+NORMALISATION = config.get("normalisation", "default")
+if NORMALISATION == "default":
+    NORMALISATION = "reads" if INPUT_MODE == "bam" else "bigwig_total"
+if NORMALISATION == "reads" and INPUT_MODE != "bam":
+    raise ValueError('normalisation "reads" needs BAMs: use input_mode "bam" or another normalisation')
 
 
 def is_set(value):
@@ -107,8 +122,8 @@ def needs_calling(track):
 
 
 def calling_input(track):
-    """Input file for de novo peak calling: a BAM for MACS3, a bigwig for LanceOtron."""
-    key = "bam" if CALLER == "macs3" else "bigwig"
+    """Input file for de novo peak calling: the BAM for MACS3 in bam mode, otherwise the bigwig."""
+    key = "bam" if CALLER == "macs3" and INPUT_MODE == "bam" else "bigwig"
     path = TRACKS[track].get(key)
     if not is_set(path):
         raise ValueError(
@@ -134,9 +149,9 @@ def filtered_peaks(track):
 for _track in TRACKS:
     if needs_calling(_track):
         calling_input(_track)
-if CALLER == "macs3" and any(needs_calling(t) for t in TRACKS) and GENOME["gsize"] is None:
+if CALLER == "macs3" and INPUT_MODE == "bam" and any(needs_calling(t) for t in TRACKS) and GENOME["gsize"] is None:
     raise ValueError("genome.gsize is required to call peaks with MACS3")
 for _mark in MARKS:
-    for _key in ("bam", "bigwig"):
+    for _key in ("bam", "bigwig") if INPUT_MODE == "bam" else ("bigwig",):
         if not is_set(config["samples"][_mark].get(_key)):
             raise ValueError(f"samples.{_mark}.{_key} is required")

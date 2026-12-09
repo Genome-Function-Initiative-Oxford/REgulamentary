@@ -28,11 +28,26 @@ region_sets: ["ATAC", "CTCF", "merge"]
 ###     gwas_snps_1kb: "/path/to/regions.bed"
 custom_regions: {}
 
+### Input mode: what the pipeline is run from.
+### - "bam":    BAMs and bigwigs. BAMs give read counts (normalisation), region sorting and MACS3 peaks.
+### - "bigwig": bigwigs only, no BAM needed (bam entries below are ignored).
+input_mode: "bam"
+
+### Normalisation of each mark's signal before the marks are compared:
+### - "reads":        divide by mapped reads (MAPQ >= 30) per million. Needs BAMs. Use with bigwigs of
+###                   raw coverage; if the bigwigs are already normalised (CPM, RPKM, RPGC ...)
+###                   this normalises twice and penalises deeper libraries.
+### - "bigwig_total": divide by the bigwig's total signal (pseudo read count = total / 1000).
+###                   Works with raw or already normalised bigwigs, no BAM needed.
+### - "none":         use bigwig values as they are (bigwigs must already be comparable).
+### - "default":      "reads" with input_mode "bam", "bigwig_total" with input_mode "bigwig".
+normalisation: "default"
+
 ### Input data.
-### - bam and bigwig are required for the four marks; ATAC only needs what is used to get its peaks.
+### - bigwig is required for the four marks; bam too with input_mode "bam".
+###   ATAC only needs what is used to get its peaks.
 ### - peaks: a peak file (LanceOtron output, MACS3 narrowPeak/broadPeak or plain BED).
-###   Set to "none" to call peaks in this pipeline with `peak_calling.caller`
-###   (MACS3 calls from the bam, LanceOtron from the bigwig).
+###   Set to "none" to call peaks in this pipeline with `peak_calling.caller`.
 samples:
   ATAC:
     bam: "<path to ATAC.bam>"
@@ -56,9 +71,15 @@ samples:
     peaks: "none"
 
 ### Peak calling (used only for tracks whose `peaks` is "none")
+### - macs3 + input_mode "bam":    `macs3 callpeak` on the BAM, with macs3_params.
+### - macs3 + input_mode "bigwig": `macs3 bdgpeakcall` on the bigwig converted to fold-enrichment over
+###                                the genome-wide mean; peaks where fold >= macs3_bigwig_fold.
+### - lanceotron (either mode):     LanceOtron on the bigwig.
 peak_calling:
   caller: "macs3"                          # macs3 or lanceotron
-  macs3_params: "--format AUTO -q 0.05"    # extra `macs3 callpeak` options (--gsize is set from `genome`)
+  macs3_params: "--format AUTO -q 0.05"    # bam mode: extra `macs3 callpeak` options (--gsize is set from `genome`)
+  macs3_bigwig_fold: 5                     # bigwig mode: fold-enrichment cutoff for `macs3 bdgpeakcall`
+  macs3_bigwig_params: "-l 200 -g 30"      # bigwig mode: other bdgpeakcall options (min length, max gap)
   lanceotron_threshold: 0.5                # min overall_peak_score kept from any LanceOtron peak file
 
 ### Optional extra track (e.g. a TF or Pol II) used to annotate activity (Activity_intersect).

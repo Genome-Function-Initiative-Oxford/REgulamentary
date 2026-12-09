@@ -3,7 +3,7 @@
 How it works, for each candidate region:
   1. Signal per mark (H3K4me1, H3K4me3, H3K27ac, CTCF): take the parts of the region covered by
      that mark's peaks, integrate the mark's bigwig over each part (trapezoidal AUC, after dividing
-     the signal by the mark's mapped reads / 1e6) and average over the parts. A mark with no peak
+     the signal by the mark's library size / 1e6) and average over the parts. A mark with no peak
      in the region scores 0. Signal outside the mark's peaks is ignored.
   2. Regions where H3K4me1, H3K4me3 and CTCF all score 0 are dropped (no evidence to classify).
   3. The four scores are ranked within the region (1 = strongest; ties broken in MARKS order).
@@ -182,7 +182,7 @@ def main():
     parser.add_argument("--regions", required=True, help="sorted candidate regions (BED3)")
     parser.add_argument("--peaks", nargs=4, required=True, metavar="MARK=BED", help="filtered BED3 peaks per mark")
     parser.add_argument("--bigwigs", nargs=4, required=True, metavar="MARK=BW")
-    parser.add_argument("--counts", nargs=4, required=True, metavar="MARK=TXT", help="mapped read count per mark")
+    parser.add_argument("--counts", nargs=4, required=True, metavar="MARK=TXT", help="library size per mark (mapped reads, or bigwig pseudo-count)")
     parser.add_argument("--tss", required=True)
     parser.add_argument("--extra-regions", help="candidate regions overlapping the extra track peaks (adds Activity_intersect)")
     parser.add_argument("--threads", type=int, default=1)
@@ -193,7 +193,7 @@ def main():
     peaks = mark_paths(args.peaks, "peaks")
     bigwigs = mark_paths(args.bigwigs, "bigwigs")
     counts = mark_paths(args.counts, "counts")
-    # signal is divided by (mapped reads / 1e6) so marks with different depths are comparable
+    # signal is divided by (library size / 1e6) so marks are compared on the same scale
     scales = {m: int(open(p).read().strip()) / 1_000_000 for m, p in counts.items()}
 
     # pybedtools writes intermediate files here; removed at the end

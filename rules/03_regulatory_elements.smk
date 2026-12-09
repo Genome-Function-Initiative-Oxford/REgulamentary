@@ -23,7 +23,7 @@ rule regulamentary:
     """Core REgulamentary classification (scripts/03_mlv_regulatory_elements.py).
 
     For each region and mark: integrated signal (AUC) over the mark's peaks inside the region,
-    scaled by the mark's read count; marks are then ranked per region and rules on the ranks
+    scaled by the mark's library size (see normalisation); marks are then ranked per region and rules on the ranks
     assign Enhancer / Promoter / CTCF / Enhancer/CTCF / Promoter/CTCF. See the script for the rules.
     Per-mark inputs are passed as MARK=path so the script never depends on argument order.
     """
@@ -31,7 +31,7 @@ rule regulamentary:
         regions=f"{OUT}/{{folder}}/04_sort_regions/sort_union.bed",
         peaks=[filtered_peaks(m) for m in MARKS],
         bigwigs=[config["samples"][m]["bigwig"] for m in MARKS],
-        counts=[f"{OUT}/00_read_count/{m}.txt" for m in MARKS],
+        counts=[f"{OUT}/00_normalisation/{m}.txt" for m in MARKS],
         tss=GENOME["tss"],
         extra=lambda wc: [f"{OUT}/{wc.folder}/06_active_elements/extra_active_regions.bed"] if HAS_EXTRA else [],
     output:

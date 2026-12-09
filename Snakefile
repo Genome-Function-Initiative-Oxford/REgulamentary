@@ -5,7 +5,7 @@
 #
 # Rule files, in pipeline order:
 #   common.smk                  config resolution (genome, region sets, tracks) and helpers
-#   00_peaks.smk                peak calling/filtering and read counts (shared by all region sets)
+#   00_peaks.smk                peak calling/filtering and normalisation (shared by all region sets)
 #   01_pre_processing.smk       candidate regions per set: union, blacklist, sort (steps 01-04)
 #   02_deeptools_helper.smk     computeMatrix around each region (step 05)
 #   03_regulatory_elements.smk  extra-track activity, classification, metaplots (steps 06-09)
